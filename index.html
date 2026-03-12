@@ -658,6 +658,99 @@
 
   /* Scrollbar */
   ::-webkit-scrollbar { width: 4px; }
+
+  /* ============================================================
+     MOBILE RESPONSIVE
+     ============================================================ */
+  @media (max-width: 600px) {
+
+    #game-wrapper { padding: 10px; }
+
+    /* Header — stack into two rows */
+    #header {
+      flex-direction: column;
+      gap: 10px;
+      padding-bottom: 10px;
+      margin-bottom: 12px;
+    }
+
+    #station-id { font-size: 9px; letter-spacing: 2px; }
+
+    #status-bar { gap: 10px; font-size: 11px; flex-wrap: wrap; }
+
+    #save-controls { gap: 6px; }
+    #mute-btn, #save-btn { font-size: 11px; padding: 6px 10px; letter-spacing: 1px; }
+    #save-indicator { font-size: 10px; }
+
+    /* Main layout — single column, map below content */
+    #main {
+      grid-template-columns: 1fr;
+      grid-template-rows: auto auto;
+      gap: 10px;
+    }
+
+    /* Sidebar goes below content on mobile */
+    #sidebar { order: 2; }
+    #content-area { order: 1; }
+
+    /* Collapsible map on mobile */
+    #sidebar .panel:first-child .panel-title {
+      cursor: pointer;
+      user-select: none;
+    }
+    #sidebar .panel:first-child .panel-title::after {
+      content: ' ▼';
+      font-size: 9px;
+      color: var(--text-dim);
+    }
+    #sidebar .panel:first-child.collapsed .panel-title::after {
+      content: ' ►';
+    }
+    #sidebar .panel:first-child.collapsed #nav-list {
+      display: none;
+    }
+
+    /* Nav list — bigger tap targets */
+    #nav-list li { padding: 12px 8px; font-size: 12px; }
+
+    /* Log panel — shorter on mobile */
+    #log-panel { max-height: 140px; }
+
+    /* Room content */
+    #room-header { padding: 12px 14px; flex-wrap: wrap; gap: 6px; }
+    #room-title { font-size: 12px; letter-spacing: 1px; }
+    #room-tag { font-size: 10px; }
+    #room-body { padding: 16px 14px 12px; }
+    .room-desc { font-size: 14px; line-height: 1.85; margin-bottom: 18px; }
+
+    /* Interaction buttons — full width, easy to tap */
+    .interact-btn { font-size: 13px; padding: 13px 12px; }
+
+    /* Detail overlay */
+    #detail-overlay { padding: 12px; }
+    #detail-box { padding: 20px 16px; max-height: 88vh; }
+    #detail-title { font-size: 11px; }
+    #detail-content { font-size: 13px; line-height: 1.85; }
+
+    /* Notebook / clues */
+    #notebook { padding: 12px 14px; }
+    .clue-tag { font-size: 11px; padding: 4px 8px; }
+
+    /* Load banner */
+    #load-banner { font-size: 11px; padding: 10px 12px; flex-wrap: wrap; gap: 8px; }
+
+    /* Ending screen */
+    #ending-title { font-size: 22px; letter-spacing: 5px; }
+    .ending-line { font-size: 12.5px; }
+    #ending-inner { padding: 0 4px; }
+
+    /* Intro screen */
+    #intro-logo { font-size: 28px; letter-spacing: 6px; }
+    #intro-sub { font-size: 11px; letter-spacing: 3px; }
+    #intro-blurb { font-size: 13px; padding: 0 10px; }
+    #intro-prompt { font-size: 12px; padding: 12px 24px; }
+  }
+
   ::-webkit-scrollbar-track { background: var(--bg); }
   ::-webkit-scrollbar-thumb { background: var(--dim); }
 </style>
@@ -1961,6 +2054,15 @@ function restartGame() {
 // Close overlay on outside click
 document.getElementById('detail-overlay').addEventListener('click', function(e) {
   if (e.target === this) closeDetail();
+});
+
+// Mobile: collapsible map panel
+const mapPanel = document.querySelector('#sidebar .panel:first-child');
+const mapTitle = mapPanel.querySelector('.panel-title');
+mapTitle.addEventListener('click', () => {
+  if (window.innerWidth <= 600) {
+    mapPanel.classList.toggle('collapsed');
+  }
 });
 
 // Unlock audio on first interaction (browser autoplay policy)

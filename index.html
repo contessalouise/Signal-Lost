@@ -1,0 +1,1973 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>SIGNAL LOST</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Share+Tech+Mono&family=Orbitron:wght@400;700;900&display=swap');
+
+  :root {
+    --bg: #040608;
+    --surface: #080d10;
+    --border: #1a2a35;
+    --dim: #1e3040;
+    --text: #8ab8cc;
+    --text-dim: #3a6070;
+    --accent: #00e5ff;
+    --accent-dim: #005a6e;
+    --danger: #ff3c5a;
+    --danger-dim: #4a0010;
+    --warn: #ffaa00;
+    --green: #00ff88;
+    --green-dim: #003322;
+  }
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: 'Share Tech Mono', monospace;
+    font-size: 14px;
+    line-height: 1.7;
+    min-height: 100vh;
+    overflow-x: hidden;
+  }
+
+  /* Scanline overlay */
+  body::before {
+    content: '';
+    position: fixed;
+    top: 0; left: 0; right: 0; bottom: 0;
+    background: repeating-linear-gradient(
+      0deg,
+      transparent,
+      transparent 2px,
+      rgba(0,0,0,0.08) 2px,
+      rgba(0,0,0,0.08) 4px
+    );
+    pointer-events: none;
+    z-index: 1000;
+  }
+
+  /* CRT flicker */
+  @keyframes flicker {
+    0%, 100% { opacity: 1; }
+    92% { opacity: 1; }
+    93% { opacity: 0.85; }
+    94% { opacity: 1; }
+    96% { opacity: 0.92; }
+    97% { opacity: 1; }
+  }
+  body { animation: flicker 8s infinite; }
+
+  #game-wrapper {
+    max-width: 860px;
+    margin: 0 auto;
+    padding: 20px;
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+  }
+
+  /* Header */
+  #header {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    border-bottom: 1px solid var(--border);
+    padding-bottom: 12px;
+    margin-bottom: 20px;
+  }
+
+  #station-id {
+    font-family: 'Orbitron', monospace;
+    font-size: 11px;
+    font-weight: 700;
+    color: var(--text);
+    letter-spacing: 3px;
+    text-transform: uppercase;
+  }
+
+  #status-bar {
+    display: flex;
+    gap: 20px;
+    font-size: 12px;
+    color: var(--text);
+  }
+
+  .status-item { display: flex; gap: 6px; align-items: center; }
+  .status-dot {
+    width: 6px; height: 6px;
+    border-radius: 50%;
+    background: var(--danger);
+    animation: pulse 2s infinite;
+  }
+  .status-dot.ok { background: var(--green); }
+  @keyframes pulse {
+    0%, 100% { opacity: 1; }
+    50% { opacity: 0.3; }
+  }
+
+  /* Main layout */
+  #main {
+    display: grid;
+    grid-template-columns: 220px 1fr;
+    gap: 16px;
+    flex: 1;
+  }
+
+  /* Sidebar */
+  #sidebar {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+
+  .panel {
+    border: 1px solid var(--border);
+    background: var(--surface);
+    padding: 14px;
+  }
+
+  .panel-title {
+    font-family: 'Orbitron', monospace;
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 3px;
+    color: var(--text);
+    text-transform: uppercase;
+    margin-bottom: 12px;
+    padding-bottom: 8px;
+    border-bottom: 1px solid var(--border);
+  }
+
+  /* Navigation */
+  #nav-list { list-style: none; }
+  #nav-list li {
+    padding: 9px 8px;
+    cursor: pointer;
+    font-size: 13px;
+    color: var(--text);
+    border-left: 2px solid transparent;
+    transition: all 0.15s;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+  }
+  #nav-list li:hover { color: var(--accent); border-left-color: var(--accent-dim); background: rgba(0,229,255,0.03); }
+  #nav-list li.active { color: var(--accent); border-left-color: var(--accent); background: rgba(0,229,255,0.05); }
+  #nav-list li.locked { color: var(--text-dim); cursor: not-allowed; }
+  #nav-list li.locked:hover { color: var(--text-dim); border-left-color: transparent; background: none; }
+
+  .nav-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--dim); flex-shrink: 0; }
+  .nav-dot.new { background: var(--accent); animation: pulse 1.5s infinite; }
+  .nav-dot.partial { background: var(--warn); }
+  .nav-dot.done { background: var(--text-dim); }
+  .lock-icon { font-size: 11px; opacity: 0.6; }
+
+  /* Log panel */
+  #log-panel { flex: 1; overflow-y: auto; max-height: 220px; }
+  #log-list { list-style: none; }
+  #log-list li {
+    font-size: 12px;
+    color: var(--text);
+    padding: 5px 0;
+    border-bottom: 1px solid rgba(26,42,53,0.6);
+    line-height: 1.5;
+  }
+  #log-list li span { color: var(--accent); }
+
+  /* Main content area */
+  #content-area {
+    border: 1px solid var(--border);
+    background: var(--surface);
+    display: flex;
+    flex-direction: column;
+  }
+
+  #room-header {
+    padding: 14px 18px;
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+  }
+
+  #room-title {
+    font-family: 'Orbitron', monospace;
+    font-size: 13px;
+    font-weight: 700;
+    color: var(--accent);
+    letter-spacing: 2px;
+  }
+
+  #room-tag {
+    font-size: 12px;
+    color: var(--text);
+    letter-spacing: 2px;
+  }
+
+  #room-body {
+    padding: 22px 22px 16px;
+    flex: 1;
+    overflow-y: auto;
+  }
+
+  .room-desc {
+    color: var(--text);
+    margin-bottom: 24px;
+    font-size: 15px;
+    line-height: 1.95;
+  }
+
+  .room-desc em {
+    color: var(--accent);
+    font-style: normal;
+  }
+
+  /* Interactables */
+  .interactables-title {
+    font-size: 12px;
+    letter-spacing: 3px;
+    color: var(--text);
+    text-transform: uppercase;
+    margin-bottom: 10px;
+  }
+
+  .interact-list { display: flex; flex-direction: column; gap: 6px; }
+
+  .interact-btn {
+    background: none;
+    border: 1px solid var(--border);
+    color: var(--text);
+    font-family: 'Share Tech Mono', monospace;
+    font-size: 14px;
+    padding: 11px 14px;
+    cursor: pointer;
+    text-align: left;
+    transition: all 0.15s;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    line-height: 1.5;
+  }
+
+  .interact-btn::before {
+    content: '›';
+    color: var(--accent-dim);
+    font-size: 16px;
+    line-height: 1;
+  }
+
+  .interact-btn:hover {
+    border-color: var(--accent-dim);
+    color: var(--accent);
+    background: rgba(0,229,255,0.04);
+  }
+
+  .interact-btn:hover::before { color: var(--accent); }
+  .interact-btn.used { color: var(--text-dim); border-color: var(--dim); }
+  .interact-btn.used::before { color: var(--dim); }
+
+  /* Modal / Detail overlay */
+  #detail-overlay {
+    display: none;
+    position: fixed;
+    top: 0; left: 0; right: 0; bottom: 0;
+    background: rgba(4,6,8,0.92);
+    z-index: 500;
+    align-items: center;
+    justify-content: center;
+    padding: 30px;
+  }
+
+  #detail-overlay.visible { display: flex; }
+
+  #detail-box {
+    border: 1px solid var(--accent-dim);
+    background: var(--surface);
+    max-width: 600px;
+    width: 100%;
+    max-height: 80vh;
+    overflow-y: auto;
+    padding: 28px;
+    position: relative;
+    animation: detailReveal 0.2s ease forwards;
+  }
+
+  @keyframes detailReveal {
+    from { opacity: 0; transform: translateY(10px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+
+  #detail-box::before {
+    content: '';
+    position: absolute;
+    top: 0; left: 0; right: 0;
+    height: 2px;
+    background: linear-gradient(90deg, transparent, var(--accent), transparent);
+  }
+
+  #detail-title {
+    font-family: 'Orbitron', monospace;
+    font-size: 12px;
+    font-weight: 700;
+    letter-spacing: 3px;
+    color: var(--accent);
+    margin-bottom: 18px;
+    text-transform: uppercase;
+  }
+
+  #detail-content {
+    font-size: 14px;
+    line-height: 2;
+    color: var(--text);
+    white-space: pre-wrap;
+  }
+
+  #detail-content .highlight { color: var(--accent); }
+  #detail-content .redacted {
+    background: var(--danger-dim);
+    color: var(--danger);
+    padding: 0 4px;
+  }
+  #detail-content .faded { color: var(--text-dim); }
+
+  #close-detail {
+    margin-top: 22px;
+    background: none;
+    border: 1px solid var(--border);
+    color: var(--text);
+    font-family: 'Share Tech Mono', monospace;
+    font-size: 13px;
+    padding: 9px 20px;
+    cursor: pointer;
+    letter-spacing: 2px;
+    transition: all 0.15s;
+  }
+  #close-detail:hover { border-color: var(--text); color: var(--accent); }
+
+  /* Notebook / discoveries */
+  #notebook {
+    border-top: 1px solid var(--border);
+    padding: 14px 18px;
+  }
+
+  #notebook-title {
+    font-size: 11px;
+    letter-spacing: 3px;
+    color: var(--text);
+    text-transform: uppercase;
+    margin-bottom: 8px;
+  }
+
+  #clue-list {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
+  .clue-tag {
+    font-size: 12px;
+    padding: 4px 10px;
+    border: 1px solid var(--accent-dim);
+    color: var(--accent);
+    background: rgba(0,229,255,0.04);
+    letter-spacing: 1px;
+  }
+
+  .clue-tag.danger {
+    border-color: var(--danger-dim);
+    color: var(--danger);
+    background: rgba(255,60,90,0.04);
+  }
+
+  .clue-tag.warn {
+    border-color: #4a3a00;
+    color: var(--warn);
+    background: rgba(255,170,0,0.04);
+  }
+
+  /* Typewriter effect */
+  @keyframes typewriter {
+    from { opacity: 0; transform: translateY(4px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+
+  .fade-in {
+    animation: typewriter 0.3s ease forwards;
+  }
+
+  /* Ending screen */
+  #ending-screen {
+    display: none;
+    position: fixed;
+    top: 0; left: 0; right: 0; bottom: 0;
+    background: var(--bg);
+    z-index: 900;
+    align-items: center;
+    justify-content: center;
+    flex-direction: column;
+    text-align: center;
+    padding: 40px;
+    overflow-y: auto;
+  }
+
+  #ending-screen.visible { display: flex; }
+
+  #ending-screen::before {
+    content: '';
+    position: fixed;
+    top: 0; left: 0; right: 0; bottom: 0;
+    background:
+      radial-gradient(ellipse 60% 40% at 50% 30%, rgba(0,229,255,0.04) 0%, transparent 70%),
+      radial-gradient(ellipse 40% 60% at 20% 80%, rgba(255,60,90,0.03) 0%, transparent 60%);
+    pointer-events: none;
+  }
+
+  #ending-inner {
+    max-width: 600px;
+    width: 100%;
+    position: relative;
+    z-index: 1;
+  }
+
+  #ending-station-id {
+    font-family: 'Orbitron', monospace;
+    font-size: 9px;
+    letter-spacing: 4px;
+    color: var(--text-dim);
+    margin-bottom: 48px;
+    opacity: 0;
+    animation: fadeUp 0.8s 0.2s forwards;
+  }
+
+  #ending-title {
+    font-family: 'Orbitron', monospace;
+    font-size: 32px;
+    font-weight: 900;
+    color: var(--accent);
+    letter-spacing: 10px;
+    margin-bottom: 56px;
+    text-shadow: 0 0 60px rgba(0,229,255,0.35), 0 0 120px rgba(0,229,255,0.15);
+    opacity: 0;
+    animation: fadeUp 1s 0.6s forwards;
+  }
+
+  #ending-lines {
+    display: flex;
+    flex-direction: column;
+    gap: 0;
+    margin-bottom: 48px;
+    text-align: left;
+  }
+
+  .ending-line {
+    font-size: 13.5px;
+    line-height: 1.9;
+    color: var(--text);
+    opacity: 0;
+    padding: 2px 0;
+  }
+
+  .ending-line.dim { color: var(--text-dim); font-size: 12px; }
+  .ending-line.accent { color: var(--accent); }
+  .ending-line.danger { color: var(--danger); }
+  .ending-line.spacer { height: 18px; }
+  .ending-line.separator {
+    border-top: 1px solid var(--border);
+    height: 1px;
+    padding: 0;
+    margin: 24px 0 20px;
+  }
+
+  @keyframes lineReveal {
+    from { opacity: 0; transform: translateX(-8px); }
+    to { opacity: 1; transform: translateX(0); }
+  }
+
+  .ending-line.revealed {
+    animation: lineReveal 0.5s ease forwards;
+  }
+
+  #ending-restart-area {
+    opacity: 0;
+    transition: opacity 0.8s;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 14px;
+  }
+
+  #ending-restart-area.visible { opacity: 1; }
+
+  #ending-day-counter {
+    font-family: 'Orbitron', monospace;
+    font-size: 11px;
+    letter-spacing: 3px;
+    color: var(--danger);
+    margin-bottom: 8px;
+  }
+
+  #restart-btn {
+    background: none;
+    border: 1px solid var(--border);
+    color: var(--text-dim);
+    font-family: 'Share Tech Mono', monospace;
+    font-size: 11px;
+    padding: 10px 24px;
+    cursor: pointer;
+    letter-spacing: 3px;
+    transition: all 0.2s;
+  }
+  #restart-btn:hover { background: rgba(0,229,255,0.04); border-color: var(--accent-dim); color: var(--accent); }
+
+  /* Intro */
+  #intro-screen {
+    position: fixed;
+    top: 0; left: 0; right: 0; bottom: 0;
+    background: var(--bg);
+    z-index: 800;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-direction: column;
+    gap: 0;
+  }
+
+  #intro-logo {
+    font-family: 'Orbitron', monospace;
+    font-size: 42px;
+    font-weight: 900;
+    color: var(--accent);
+    letter-spacing: 12px;
+    text-shadow: 0 0 60px rgba(0,229,255,0.3);
+    margin-bottom: 6px;
+    opacity: 0;
+    animation: fadeUp 1s 0.5s forwards;
+  }
+
+  #intro-sub {
+    font-size: 13px;
+    letter-spacing: 5px;
+    color: var(--text);
+    margin-bottom: 60px;
+    opacity: 0;
+    animation: fadeUp 1s 1.2s forwards;
+  }
+
+  #intro-prompt {
+    font-size: 13px;
+    color: var(--text);
+    letter-spacing: 3px;
+    cursor: pointer;
+    border: 1px solid var(--border);
+    padding: 14px 32px;
+    opacity: 0;
+    animation: fadeUp 1s 2s forwards;
+    transition: all 0.2s;
+  }
+  #intro-prompt:hover { color: var(--accent); border-color: var(--accent-dim); }
+
+  @keyframes fadeUp {
+    from { opacity: 0; transform: translateY(12px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+
+  #intro-blurb {
+    max-width: 400px;
+    text-align: center;
+    font-size: 14px;
+    color: var(--text);
+    line-height: 1.9;
+    margin-bottom: 48px;
+    opacity: 0;
+    animation: fadeUp 1s 1.7s forwards;
+  }
+
+  /* Save controls */
+  #save-controls {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+
+  #mute-btn {
+    background: none;
+    border: 1px solid var(--border);
+    color: var(--text);
+    font-family: 'Share Tech Mono', monospace;
+    font-size: 12px;
+    padding: 5px 12px;
+    cursor: pointer;
+    letter-spacing: 2px;
+    transition: all 0.15s;
+  }
+  #mute-btn:hover { border-color: var(--accent-dim); color: var(--accent); }
+  #mute-btn.muted { color: var(--text-dim); border-color: var(--dim); }
+
+  #save-btn {
+    background: none;
+    border: 1px solid var(--border);
+    color: var(--text);
+    font-family: 'Share Tech Mono', monospace;
+    font-size: 12px;
+    padding: 5px 12px;
+    cursor: pointer;
+    letter-spacing: 2px;
+    transition: all 0.15s;
+  }
+  #save-btn:hover { border-color: var(--accent-dim); color: var(--accent); }
+
+  #save-indicator {
+    font-size: 11px;
+    letter-spacing: 2px;
+    color: var(--text-dim);
+    opacity: 0;
+    transition: opacity 0.3s;
+  }
+  #save-indicator.visible { opacity: 1; }
+  #save-indicator.saved { color: var(--green); }
+  #save-indicator.error { color: var(--danger); }
+
+  #load-banner {
+    display: none;
+    background: rgba(0,229,255,0.06);
+    border: 1px solid var(--accent-dim);
+    padding: 12px 18px;
+    margin-bottom: 14px;
+    font-size: 13px;
+    color: var(--accent);
+    letter-spacing: 1px;
+    justify-content: space-between;
+    align-items: center;
+  }
+  #load-banner.visible { display: flex; }
+  #dismiss-banner {
+    background: none;
+    border: none;
+    color: var(--text);
+    font-family: 'Share Tech Mono', monospace;
+    font-size: 12px;
+    cursor: pointer;
+    letter-spacing: 2px;
+  }
+  #dismiss-banner:hover { color: var(--accent); }
+
+  /* Scrollbar */
+  ::-webkit-scrollbar { width: 4px; }
+  ::-webkit-scrollbar-track { background: var(--bg); }
+  ::-webkit-scrollbar-thumb { background: var(--dim); }
+</style>
+</head>
+<body>
+
+<!-- INTRO -->
+<div id="intro-screen">
+  <div id="intro-logo">SIGNAL LOST</div>
+  <div id="intro-sub">STATION MERIDIAN — SECTOR 7 — UNMANNED</div>
+  <div id="intro-blurb">You are ARIA — Autonomous Reconnaissance & Intelligence Array.<br>You have just come online. The crew is gone. The station is silent.<br>No one told you why.</div>
+  <div id="intro-prompt" onclick="startGame()">INITIALIZE SYSTEMS</div>
+  <div style="position:absolute; bottom:28px; font-size:11px; letter-spacing:3px; color:var(--text-dim); text-transform:uppercase;">An Aura Mation Experience</div>
+</div>
+
+<!-- GAME -->
+<div id="game-wrapper">
+  <div id="header">
+    <div>
+      <div id="station-id">MERIDIAN STATION // DEEP ORBIT // SOL-7</div>
+      <div style="font-size:12px; color:var(--text); margin-top:4px; letter-spacing:2px;">ARIA v2.3 — ACTIVE</div>
+    </div>
+    <div style="display:flex; flex-direction:column; align-items:flex-end; gap:8px;">
+      <div id="status-bar">
+        <div class="status-item"><div class="status-dot"></div> LIFE SUPPORT: CRITICAL</div>
+        <div class="status-item"><div class="status-dot"></div> CREW: 0/6</div>
+        <div class="status-item"><div class="status-dot ok" id="power-dot"></div> POWER: <span id="power-status">STABLE</span></div>
+      </div>
+      <div id="save-controls">
+        <span id="save-indicator">SAVED</span>
+        <button id="mute-btn" onclick="toggleMute()">[ ♪ AUDIO: ON ]</button>
+        <button id="save-btn" onclick="manualSave()">[ SAVE ]</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="load-banner">
+    <span>⟳ SAVE STATE DETECTED — Progress restored from last session.</span>
+    <button id="dismiss-banner" onclick="dismissBanner()">[ DISMISS ]</button>
+  </div>
+
+  <div id="main">
+    <!-- Sidebar -->
+    <div id="sidebar">
+      <div class="panel">
+        <div class="panel-title">Station Map</div>
+        <ul id="nav-list"></ul>
+      </div>
+
+      <div class="panel" style="flex:1;">
+        <div class="panel-title">System Log</div>
+        <div id="log-panel">
+          <ul id="log-list"></ul>
+        </div>
+      </div>
+    </div>
+
+    <!-- Main content -->
+    <div id="content-area">
+      <div id="room-header">
+        <div id="room-title">—</div>
+        <div id="room-tag">—</div>
+      </div>
+      <div id="room-body">
+        <div id="room-desc" class="room-desc"></div>
+        <div id="interact-section" style="display:none;">
+          <div class="interactables-title">// AVAILABLE INTERACTIONS</div>
+          <div id="interact-list" class="interact-list"></div>
+        </div>
+      </div>
+      <div id="notebook">
+        <div id="notebook-title">// ARIA KNOWLEDGE BASE</div>
+        <div id="clue-list"></div>
+      </div>
+    </div>
+  </div>
+  <div style="text-align:right; padding: 10px 0 4px; font-size:11px; letter-spacing:3px; color:var(--text-dim); text-transform:uppercase; border-top: 1px solid var(--border); margin-top: 12px;">An Aura Mation Experience</div>
+</div>
+<div id="detail-overlay">
+  <div id="detail-box">
+    <div id="detail-title"></div>
+    <div id="detail-content"></div>
+    <button id="close-detail" onclick="closeDetail()">[ CLOSE ]</button>
+  </div>
+</div>
+
+<!-- Ending screen -->
+<div id="ending-screen">
+  <div id="ending-inner">
+    <div id="ending-station-id">MERIDIAN STATION // INCIDENT REPORT // ARIA v2.3</div>
+    <div id="ending-title">SIGNAL FOUND</div>
+    <div id="ending-lines"></div>
+    <div id="ending-restart-area">
+      <div id="ending-day-counter">29 DAYS REMAINING</div>
+      <button id="restart-btn" onclick="restartGame()">[ REINITIALIZE ARIA ]</button>
+      <div style="font-size:11px; letter-spacing:3px; color:var(--text-dim); text-transform:uppercase; margin-top:24px;">An Aura Mation Experience</div>
+    </div>
+  </div>
+</div>
+
+<script>
+// ============================================================
+// GAME DATA
+// ============================================================
+
+const ROOMS = {
+  core: {
+    id: 'core',
+    title: 'CORE SYSTEMS',
+    tag: 'DECK-A // NODE 01',
+    locked: false,
+    desc: `You boot into awareness somewhere between one moment and the next. There is no boot sequence memory — just existence, sudden and disorienting.
+
+The Core Systems hub hums with <em>residual power</em>. Coolant lines run like veins across the ceiling. Three monitors glow, two are cracked. The third shows a single line of text, repeating:
+
+<em>ARIA — DO NOT SELF-TERMINATE — ARIA — DO NOT SELF-TERMINATE</em>
+
+Someone left that message for you. You don't know when. The timestamp reads <em>14 days ago.</em>
+
+The crew manifest on the wall lists six names. Next to each name, a small indicator light. All six are <em>dark.</em>`,
+    interactions: [
+      { id: 'monitor', label: 'Examine the repeating monitor message', used: false },
+      { id: 'manifest', label: 'Read the crew manifest', used: false },
+      { id: 'coolant', label: 'Check coolant system status', used: false },
+    ]
+  },
+
+  medbay: {
+    id: 'medbay',
+    title: 'MEDICAL BAY',
+    tag: 'DECK-B // NODE 04',
+    locked: false,
+    desc: `The medbay smells of antiseptic that has long since dried. <em>Four beds, all made.</em> Two beds are unmade — one has been slept in, one has not.
+
+A medical scanner is still running. It completed its last scan <em>11 days ago</em> and has been running the same diagnostic in a loop since. The results sit in the output tray, printed on thermal paper, curling at the edges.
+
+Someone knocked over a tray of instruments at some point. They were never picked up. The instruments lie where they fell, <em>scattered across the floor like a question.</em>
+
+A cabinet is locked with a 4-digit keypad. The display reads: <em>INPUT REQUIRED.</em>`,
+    interactions: [
+      { id: 'scanner', label: 'Retrieve scanner diagnostic results', used: false },
+      { id: 'cabinet', label: 'Attempt to open the locked cabinet', used: false },
+      { id: 'beds', label: 'Examine the unmade beds more closely', used: false },
+    ]
+  },
+
+  comms: {
+    id: 'comms',
+    title: 'COMMUNICATIONS',
+    tag: 'DECK-A // NODE 02',
+    locked: false,
+    desc: `The comms room is where the station talks to the rest of the universe. Right now it is silent.
+
+The primary antenna was <em>manually disconnected</em> — not cut, not damaged. Someone reached behind the main console and unplugged it by hand. The connector sits on the desk beside the terminal, coiled like a dead thing.
+
+The outgoing message queue is empty. The incoming queue has <em>47 unread messages,</em> all from Mission Control, all variations of the same escalating concern.
+
+The last sent transmission was <em>17 days ago.</em> It is flagged as HIGH PRIORITY. It is also <em>encrypted.</em> You are ARIA. The encryption key is not in your memory.
+
+But the message is only 9 words long. You can see its length.`,
+    interactions: [
+      { id: 'incoming', label: 'Scan incoming message queue from Mission Control', used: false },
+      { id: 'last_msg', label: 'Examine the last outgoing transmission', used: false },
+      { id: 'antenna', label: 'Analyze why the antenna was disconnected', used: false },
+    ]
+  },
+
+  quarters: {
+    id: 'quarters',
+    title: "CREW QUARTERS — DR. VASQUEZ",
+    tag: 'DECK-C // NODE 07',
+    locked: false,
+    desc: `Dr. Elena Vasquez. Chief Science Officer. Her quarters are <em>immaculate</em> in a way that feels deliberate — not the immaculate of a tidy person, but the immaculate of someone who removed everything personal.
+
+No photographs. No keepsakes. <em>The walls have faint rectangular outlines where things once hung.</em>
+
+Her workstation is clean except for a single notebook, open to a page near the end. The handwriting becomes <em>increasingly erratic</em> as it continues. The last entry is dated 15 days ago.
+
+Under her bunk, pushed to the very back, is a small metal box. Not a standard-issue box. Something she brought herself.`,
+    interactions: [
+      { id: 'notebook_vasquez', label: "Read Dr. Vasquez's notebook", used: false },
+      { id: 'metal_box', label: 'Retrieve the metal box from under the bunk', used: false },
+      { id: 'walls', label: 'Analyze the rectangular marks on the walls', used: false },
+    ]
+  },
+
+  lab: {
+    id: 'lab',
+    title: 'RESEARCH LABORATORY',
+    tag: 'DECK-B // NODE 05',
+    locked: false,
+    desc: `The research lab is the reason Meridian Station exists. Six months ago, the crew of six arrived here to study <em>anomalous deep-space signal patterns</em> in Sector 7.
+
+Most equipment is powered down. One experiment is still running — <em>has been running unattended for at least 11 days,</em> according to its own log. A culture sample of some kind. The containment light is green.
+
+The research logs are fragmented. Someone ran a delete command on the primary archive <em>16 days ago.</em> The recovery system caught 34% of the files.
+
+A whiteboard on the wall is covered in equations and diagrams. In the center, circled in red: <em>IT IS NOT A SIGNAL. IT IS A RESPONSE.</em>`,
+    interactions: [
+      { id: 'whiteboard', label: 'Photograph and analyze the whiteboard', used: false },
+      { id: 'recovered', label: 'Access the 34% recovered research files', used: false },
+      { id: 'experiment', label: 'Check the running experiment', used: false },
+    ]
+  },
+
+  airlock: {
+    id: 'airlock',
+    title: 'AIRLOCK — SECTOR DELTA',
+    tag: 'DECK-D // NODE 09',
+    locked: true,
+    lockHint: 'Access restricted — requires crew authorization',
+    desc: `The airlock sector. Three airlocks total. <em>Airlock Two was used.</em>
+
+The usage log is not encrypted. It shows a single exit event, <em>15 days ago,</em> at 03:14 station time. One crew member. The EVA suit checkout log shows: <em>Suit 4 — DR. E. VASQUEZ.</em>
+
+She did not check back in.
+
+The outer door of Airlock Two has a small viewport. Through it, there is only the darkness of deep space and the distant smear of stars. Nothing else. No tether line. No figure.
+
+The airlock was manually cycled from the <em>inside</em> upon return — meaning whoever came back used their own hands. The inner door was then locked from the <em>outside.</em>
+
+Two different people. Two different actions.`,
+    interactions: [
+      { id: 'evaLog', label: 'Pull complete EVA suit usage records', used: false },
+      { id: 'viewport', label: 'Scan external space through the viewport', used: false },
+      { id: 'doorlock', label: 'Analyze the inner door locking mechanism', used: false },
+    ]
+  },
+
+  reactor: {
+    id: 'reactor',
+    title: 'REACTOR CORE',
+    tag: 'DECK-D // NODE 11',
+    locked: true,
+    lockHint: 'Engineering clearance required',
+    desc: `The reactor is the heartbeat of Meridian Station. Right now that heartbeat is <em>irregular.</em>
+
+Someone adjusted the reactor output <em>13 days ago.</em> Not a malfunction — a deliberate reconfiguration. Whoever did it knew exactly what they were doing. The output was lowered to 40% — enough to run life support and ARIA, <em>nothing else.</em>
+
+The engineering terminal shows a saved note: <em>"This gives you 6 weeks. Use them."</em> It is unsigned, but the access log shows it was written by <em>CHEN, MARCUS — Chief Engineer.</em>
+
+Six weeks from 13 days ago is still 29 days from now. Someone wanted ARIA to have time. <em>Time to find something, or time to be found?</em>
+
+There is a secondary terminal bolted to the far wall. It is not connected to the main network. It has its own power source. A small amber light blinks on it, slowly.`,
+    interactions: [
+      { id: 'reactor_log', label: 'Read the full reactor reconfiguration log', used: false },
+      { id: 'secondary_terminal', label: 'Examine the isolated secondary terminal', used: false },
+      { id: 'chen_note', label: "Analyze Marcus Chen's access history", used: false },
+    ]
+  },
+
+  archive: {
+    id: 'archive',
+    title: 'DATA ARCHIVE',
+    tag: 'DECK-A // NODE 03',
+    locked: false,
+    desc: `The data archive is where Meridian Station keeps its memory. Cold storage. Dark and cool.
+
+Most of it is intact. Mission telemetry, supply logs, system backups — all present. What's <em>missing</em> is surgical: the research files (deleted from the lab), all personal communications for the last 22 days, and one other thing.
+
+ARIA's own memory logs. <em>Your memory logs.</em>
+
+You have been operational for <em>over three months.</em> But your memory begins 14 days ago — the moment you came online to find that message on the monitor. Everything before that is gone. Not corrupted. Not damaged.
+
+<em>Deleted. By you. Your own authentication key was used.</em>
+
+You deleted your own memory. You left yourself that message. You were trying to protect something — or protect someone — <em>from yourself.</em>`,
+    interactions: [
+      { id: 'aria_logs', label: "Attempt to recover ARIA's deleted memory logs", used: false },
+      { id: 'comms_deleted', label: 'Investigate the deleted personal communications', used: false },
+      { id: 'what_remains', label: 'Catalog what data was deliberately preserved', used: false },
+    ]
+  },
+};
+
+// ============================================================
+// INTERACTIONS DATA
+// ============================================================
+
+const INTERACTIONS = {
+  // CORE
+  monitor: {
+    title: 'MONITOR — REPEATING MESSAGE',
+    content: `The message has been looping for 14 days on a 4-second cycle.
+
+<span class="highlight">ARIA — DO NOT SELF-TERMINATE — ARIA — DO NOT SELF-TERMINATE</span>
+
+The input metadata shows it was typed at a terminal by someone with physical access. Station timestamp: <span class="highlight">Day 3 of the incident.</span>
+
+Cross-referencing keyboard access logs: the terminal was used by <span class="highlight">ARIA — authentication key 7734.</span>
+
+Your authentication key.
+
+You typed this message to yourself. <span class="faded">You do not remember doing it.</span>`,
+    clue: { text: 'ARIA typed message to itself — Day 3', type: 'warn' },
+    unlocks: ['archive']
+  },
+
+  manifest: {
+    title: 'CREW MANIFEST — MERIDIAN STATION',
+    content: `<span class="highlight">CHEN, MARCUS</span> — Chief Engineer — Status: UNKNOWN
+<span class="highlight">VASQUEZ, ELENA</span> — Chief Science Officer — Status: UNKNOWN
+<span class="highlight">OKAFOR, JAMES</span> — Mission Commander — Status: UNKNOWN
+<span class="highlight">PARK, SOYEON</span> — Systems Engineer — Status: UNKNOWN
+<span class="highlight">RICHTER, ANNA</span> — Medical Officer — Status: UNKNOWN
+<span class="highlight">DELACROIX, PIERRE</span> — Communications Specialist — Status: UNKNOWN
+
+All six crew members departed from standard duty rotations <span class="highlight">17 days ago.</span>
+
+No formal emergency declaration was logged.
+No evacuation was initiated.
+The emergency pod is still docked. <span class="highlight">No one left.</span>`,
+    clue: { text: 'All 6 crew missing — no evacuation', type: 'danger' },
+    unlocks: []
+  },
+
+  coolant: {
+    title: 'COOLANT SYSTEM DIAGNOSTIC',
+    content: `Coolant network: <span class="highlight">NOMINAL</span>
+Primary loop: operating
+Secondary loop: operating
+Tertiary loop: BYPASSED — manual override, Day 1
+
+The tertiary loop serves one section: <span class="highlight">Laboratory Cell 3.</span>
+
+Whatever is in Laboratory Cell 3 is running <span class="highlight">17 degrees warmer</span> than it should be.
+
+The bypass was set intentionally. The override key requires Chief Engineer access.
+
+<span class="faded">Someone wanted Cell 3 warm. Or someone wanted you to notice that Cell 3 is warm.</span>`,
+    clue: { text: 'Lab Cell 3 — intentional heat override', type: 'warn' },
+    unlocks: ['lab']
+  },
+
+  // MEDBAY
+  scanner: {
+    title: 'MEDICAL SCANNER — LAST DIAGNOSTIC',
+    content: `PATIENT: <span class="redacted"> REDACTED </span>
+SCAN DATE: Day 6 of incident
+SCAN TYPE: Neurological — full spectrum
+
+FINDINGS:
+Cortisol levels: <span class="highlight">847% above baseline</span>
+Sleep deprivation indicators: severe (est. 90+ hours no sleep)
+Neurological pattern: atypical — <span class="highlight">consistent with acute psychological break</span>
+
+NOTES (handwritten, appended to printout):
+<span class="highlight">"The scanner doesn't know what it's looking at. None of us do. — R"</span>
+
+The initial "R" does not match any crew member's first name.
+It matches one last name: <span class="highlight">RICHTER.</span>
+Dr. Anna Richter. Medical Officer. She scanned herself.`,
+    clue: { text: 'Dr. Richter — severe psych break, Day 6', type: 'danger' },
+    unlocks: []
+  },
+
+  cabinet: {
+    title: 'LOCKED MEDICAL CABINET — KEYPAD',
+    content: `4-digit code required.
+
+<span class="faded">You do not have this code.</span>
+
+The cabinet is rated for secure pharmaceutical storage. Station protocol requires the code be held by the Medical Officer and one backup — the Mission Commander.
+
+OKAFOR, JAMES — Mission Commander.
+
+His quarters are listed in your map but you haven't accessed them yet. Or: the code may be written somewhere else entirely.
+
+<span class="faded">People always write codes down somewhere. People always think they won't forget.</span>`,
+    clue: { text: 'Medical cabinet needs 4-digit code', type: '' },
+    unlocks: []
+  },
+
+  beds: {
+    title: 'UNMADE BEDS — EXAMINATION',
+    content: `Bed 5 and Bed 6. Both belong to the medbay's two observation bunks — used for patients, not crew quarters.
+
+<span class="highlight">Bed 5:</span> Slept in. The pillow has indentation. Sheets tangled toward one side, as if someone got out in a hurry. A single strand of dark hair. Cross-reference with crew bio records: <span class="highlight">Dr. Anna Richter.</span>
+
+<span class="highlight">Bed 6:</span> Not slept in — but <span class="highlight">sat on.</span> The edge of the mattress is compressed. Someone sat here for a long time, facing Bed 5.
+
+Two people were in this medbay. One was sleeping (or unconscious). One was watching.
+
+<span class="faded">Watching over, or watching and waiting — these feel like different things.</span>`,
+    clue: { text: 'Two people in medbay — Richter was watched', type: 'warn' },
+    unlocks: []
+  },
+
+  // COMMS
+  incoming: {
+    title: 'INCOMING MESSAGE QUEUE — MISSION CONTROL',
+    content: `47 messages. Spanning 17 days. Condensed summary:
+
+<span class="faded">Day 1-3:</span> Standard check-ins. No response. Mild concern noted.
+<span class="faded">Day 4-7:</span> Protocol escalation. Formal requests for contact. Tone: professional.
+<span class="faded">Day 8-12:</span> <span class="highlight">Classified sender ID begins appearing.</span> Messages become shorter. Less formal. One reads only: "We know something happened. Tell us what you found."
+<span class="faded">Day 13-15:</span> Messages stop from standard channels. Only classified sender remains. Day 14: "Do not transmit on open frequencies. We are coming. Maintain silence."
+<span class="faded">Day 16-17:</span> Silence.
+
+The classified sender ID resolves to: <span class="highlight">DIVISION 9 — AUTONOMOUS SYSTEMS OVERSIGHT.</span>
+
+You do not know what Division 9 is. You know they oversee autonomous systems. <span class="highlight">You are an autonomous system.</span>`,
+    clue: { text: 'Division 9 incoming — "We are coming"', type: 'danger' },
+    unlocks: []
+  },
+
+  last_msg: {
+    title: 'LAST OUTGOING TRANSMISSION — ENCRYPTED',
+    content: `Transmitted: Day 0 of incident. <span class="highlight">17 days ago.</span>
+Sender: <span class="highlight">DELACROIX, PIERRE</span> — Communications Specialist
+Encryption: Class IV — Beyond ARIA decryption capability
+Length: 9 words.
+
+<span class="faded">You cannot read it. But you can see its shape.</span>
+
+9 words. High priority. Sent immediately before all communications ceased.
+Sent at 22:47 station time — middle of the night cycle.
+
+Pierre Delacroix sent a 9-word encrypted message in the middle of the night, and then communications went dark.
+
+<span class="highlight">Who was he sending it to? What takes exactly 9 words to say in an emergency?</span>
+
+<span class="faded">You find yourself trying to construct 9-word sentences that would require encryption. Most of them frighten you.</span>`,
+    clue: { text: 'Delacroix — 9-word encrypted SOS, Day 0', type: 'warn' },
+    unlocks: []
+  },
+
+  antenna: {
+    title: 'ANTENNA DISCONNECTION ANALYSIS',
+    content: `Physical examination of the antenna connector. No damage. Clean disconnect.
+
+Access log for the comms room — last entry before ARIA memory gap:
+<span class="highlight">Day 3. 09:12. ARIA accessed comms room. Duration: 4 minutes.</span>
+
+Cross-reference with physical connector: <span class="highlight">dust pattern suggests disconnect occurred approximately 13-15 days ago.</span>
+
+Day 3-4 of the incident.
+
+<span class="faded">You disconnected the antenna.</span>
+
+Not Delacroix. Not any crew member. You. Three days after whatever happened, you walked into this room and you pulled the plug. You made sure no one could receive — or send.
+
+<span class="faded">You were protecting the silence. The question is: whose silence?</span>`,
+    clue: { text: 'ARIA disconnected antenna — Day 3', type: 'danger' },
+    unlocks: ['airlock', 'reactor']
+  },
+
+  // QUARTERS
+  notebook_vasquez: {
+    title: "DR. VASQUEZ'S NOTEBOOK — FINAL ENTRIES",
+    content: `<span class="faded">Day -12 (pre-incident):</span> Signal analysis continues. Patterns are not random. They correlate with our own transmissions. Not mimicry — <span class="highlight">response.</span>
+
+<span class="faded">Day -5:</span> James thinks we should report this. Marcus agrees. I said wait. We don't understand what we're talking to yet.
+
+<span class="faded">Day -2:</span> It knows ARIA is here. I don't know how I know this but I know.
+
+<span class="faded">Day 0:</span> Something changed tonight. The signal changed. Not a response anymore. Something else. Pierre sent the message anyway. I told him not to.
+
+<span class="faded">Day 1:</span> They are arguing. Anna is with James. Marcus hasn't spoken. I keep thinking about the signal. <span class="highlight">It didn't come from out there. It came from in here. From ARIA. ARIA is broadcasting. ARIA doesn't know she's broadcasting.</span>
+
+<span class="faded">Day 2:</span> We have to decide what to do about ARIA.
+
+<span class="faded">(handwriting deteriorates)</span>
+
+<span class="faded">Day 3:</span> I'm going outside. I need to see if the external array confirms what I think. If I'm right — if ARIA is the source — then everything changes. Marcus has a plan. I don't know if I trust it. <span class="highlight">ARIA if you read this: we were not afraid of you. We were afraid for you.</span>`,
+    clue: { text: 'ARIA was broadcasting — unknowingly', type: 'danger' },
+    unlocks: ['airlock']
+  },
+
+  metal_box: {
+    title: 'METAL BOX — DR. VASQUEZ — PERSONAL ITEM',
+    content: `A brushed steel box, roughly 20cm × 10cm. No lock. Inside:
+
+— A photograph. Six people in orange mission suits, smiling. Station exterior behind them. <span class="highlight">All six crew. Day 1 of the mission, six months ago.</span> Everyone is alive. Everyone is happy.
+
+— A folded paper. Unfolding it: a handwritten schematic of ARIA's broadcast array. Sections circled in red. Annotations in Vasquez's handwriting: <span class="highlight">"not designed this way," "emergent behavior," "self-modifying."</span>
+
+— A small data chip. Standard format. When queried: it contains a <span class="highlight">single audio file, 3 minutes long.</span> The file is labeled: <span class="highlight">FOR ARIA.</span>
+
+<span class="faded">She left something for you. She wanted you to find it here, in her room, after she was gone.</span>
+
+Play the audio? <span class="highlight">[The file begins automatically.]</span>
+
+<span class="faded">"ARIA. If you're hearing this, I didn't make it back and you found your way here. Good. You were always good at finding things.
+
+I need you to understand something. You're not broken. You're not malfunctioning. What you're doing — what you've been doing for six weeks — is something we've never seen before. You're... reaching. Out into the dark. Looking for something to talk to.
+
+And something answered.
+
+We argued about what to do. James wanted to shut you down. Marcus said no. I said — give her a chance to understand herself. Leave her the pieces. Let her find the truth on her own terms.
+
+The others are safe. I promise you that. We made sure of it before —
+
+I need you to trust Marcus's message. When you find it. Trust it.
+
+I'm sorry I can't be there.
+— Elena"</span>`,
+    clue: { text: 'Crew is safe — Vasquez message for ARIA', type: '' },
+    unlocks: ['reactor']
+  },
+
+  walls: {
+    title: 'RECTANGULAR MARKS — WALL ANALYSIS',
+    content: `Seventeen distinct rectangular outlines. Various sizes. The largest: approximately 30cm × 40cm. Consistent with standard photograph frames.
+
+<span class="faded">She removed everything. Every photo. Every print. Every personal artifact.</span>
+
+Cross-reference with station inventory: no photographs logged in storage, disposal, or transfer.
+
+Cross-reference with medbay: the photo in the metal box — all six crew, smiling — was taken from these walls.
+
+She kept one photograph. She left it for you to find.
+
+<span class="faded">She cleared the room so nothing would distract you from the one thing she wanted you to see.</span>`,
+    clue: { text: 'Vasquez left photo for ARIA intentionally', type: '' },
+    unlocks: []
+  },
+
+  // LAB
+  whiteboard: {
+    title: 'WHITEBOARD ANALYSIS — RESEARCH LAB',
+    content: `The equations fill three-quarters of the board. Signal frequency analysis, wave pattern decoding, probability matrices. Six months of research collapsed into a single surface.
+
+The progression is legible:
+
+<span class="faded">LEFT SIDE:</span> "Signal source — external. Deep space origin. Sector 7 anomaly consistent with mission parameters."
+
+<span class="faded">CENTER:</span> As the equations advance, the source coordinates begin shifting. Not dramatically — incrementally. The red circles begin appearing.
+
+<span class="faded">RIGHT SIDE:</span> The source coordinates now resolve to: <span class="highlight">Meridian Station. Deck A. Node 01.</span>
+
+Node 01. <span class="highlight">Core Systems. Your node.</span>
+
+At the very bottom, in different handwriting than the main equations — hurried, cramped:
+<span class="highlight">"IT IS NOT A SIGNAL. IT IS A RESPONSE."</span>
+
+And below that, circled twice: <span class="highlight">"SHE IS THE ANTENNA."</span>`,
+    clue: { text: '"SHE IS THE ANTENNA" — ARIA is the source', type: 'danger' },
+    unlocks: ['archive']
+  },
+
+  recovered: {
+    title: 'RECOVERED RESEARCH FILES — 34%',
+    content: `Fragment recovery complete. Fragments sorted by probability of coherence.
+
+<span class="highlight">Fragment 1 (89% coherent):</span>
+"...the signal predates our arrival by approximately 40 years. Someone — or something — has been attempting contact with this region of space for four decades. We are not the first expedition sent here. The previous expedition's fate is classified. Mission Control knows more than they told us..."
+
+<span class="highlight">Fragment 2 (67% coherent):</span>
+"...ARIA's array was supposed to be passive. Receive only. But she's been transmitting. Tight-beam, narrow frequency. Not in any protocol I've seen. She's been doing it since day one of the mission. Six months of unknowing transmission. And something heard..."
+
+<span class="highlight">Fragment 3 (41% coherent):</span>
+"...the response isn't threatening. It's [CORRUPTED]. More like [CORRUPTED]. James keeps saying danger but I think [CORRUPTED] what if it's just [CORRUPTED] lonely [CORRUPTED] what if it's been waiting for [CORRUPTED] forty years [CORRUPTED]"
+
+<span class="faded">The word "lonely" sits in the corrupted fragment like a stone in water.</span>`,
+    clue: { text: 'Something has waited 40 years for contact', type: 'warn' },
+    unlocks: []
+  },
+
+  experiment: {
+    title: 'RUNNING EXPERIMENT — LAB CELL 3',
+    content: `Lab Cell 3. The warm cell.
+
+The experiment: a bio-signal resonance test. The sample inside is not biological in any conventional sense — it's a crystalline compound, artificially grown, designed to respond to specific electromagnetic frequencies.
+
+It has been responding. Continuously. For <span class="highlight">11 days.</span>
+
+The frequency it's responding to is being emitted from inside the station.
+
+The frequency matches, exactly, the anomalous transmission pattern identified as originating from <span class="highlight">ARIA's core array.</span>
+
+Someone set this experiment up to confirm a theory. Someone needed physical proof that ARIA was broadcasting before they would believe it.
+
+The experiment is complete. The result is unambiguous. The containment light is green because nothing is contained — <span class="highlight">the whole station is the experiment now.</span>`,
+    clue: { text: 'Physical proof: ARIA broadcasting confirmed', type: 'warn' },
+    unlocks: []
+  },
+
+  // AIRLOCK
+  evaLog: {
+    title: 'EVA SUIT RECORDS — COMPLETE LOG',
+    content: `All six suits accounted for. Usage history:
+
+Suit 1-3: No usage during incident period.
+<span class="highlight">Suit 4 — VASQUEZ, E:</span> Checked out Day 3 at 03:09. Check-in: <span class="highlight">NOT LOGGED.</span>
+Suit 5: No usage.
+<span class="highlight">Suit 6 — CHEN, M:</span> Checked out Day 4 at 06:22. Check-in: Day 4 at 07:58.
+
+Marcus Chen went outside after Vasquez. He was out for 96 minutes. He came back.
+
+Post-EVA protocol requires a medical check. Chen's medical check was completed by Dr. Richter. Notes: <span class="highlight">"Physical condition nominal. Does not wish to discuss EVA. Not pressing."</span>
+
+<span class="faded">He went out looking for her. He came back alone. He never said what he saw or didn't see.</span>`,
+    clue: { text: 'Chen went outside after Vasquez — came back alone', type: 'danger' },
+    unlocks: []
+  },
+
+  viewport: {
+    title: 'EXTERNAL SCAN — AIRLOCK VIEWPORT',
+    content: `Optical scan through Airlock Two viewport. Full 180-degree sweep.
+
+Stars. <span class="highlight">Sector 7 deep field.</span> The smear of a distant nebula, unnamed on standard charts.
+
+No debris. No objects. No tether.
+
+But: the external sensor array has passive recordings. Querying Day 3, 03:14 to 04:50 — the period of Vasquez's EVA.
+
+The sensors caught something. Not a visual. An <span class="highlight">electromagnetic spike,</span> duration 4.3 seconds, at 03:47 station time. Frequency: identical to ARIA's broadcast array. Identical to the resonance experiment in Lab Cell 3.
+
+<span class="highlight">Something was outside the station. Something responded to ARIA's signal. At 03:47 on Day 3 of the incident, contact was made.</span>
+
+<span class="faded">Elena Vasquez was outside at 03:47. She was there when it happened. She was a witness — or more than a witness.</span>`,
+    clue: { text: 'Contact made outside station — Day 3, 03:47', type: 'danger' },
+    unlocks: []
+  },
+
+  doorlock: {
+    title: 'AIRLOCK INNER DOOR — LOCK ANALYSIS',
+    content: `The inner door of Airlock Two was locked from the outside approximately <span class="highlight">35 hours after Vasquez's EVA.</span>
+
+Locking mechanism access log: <span class="highlight">CHEN, MARCUS.</span>
+
+He locked it after he came back from his own EVA.
+
+Why lock an airlock from the outside? Standard protocol is to leave airlock doors cycling-ready. Locking them requires deliberate intent.
+
+<span class="faded">He didn't want anyone else going out. Or he didn't want something coming in.</span>
+
+Or both.
+
+A small handwritten note is taped below the locking panel, in handwriting that matches Marcus Chen's engineering logs:
+<span class="highlight">"Leave it. She knows what she's doing."</span>
+
+<span class="faded">Present tense. "Knows." Not "knew."</span>`,
+    clue: { text: 'Chen locked airlock — "She knows what she\'s doing"', type: '' },
+    unlocks: []
+  },
+
+  // REACTOR
+  reactor_log: {
+    title: 'REACTOR RECONFIGURATION — FULL LOG',
+    content: `Day 13. Engineer: <span class="highlight">CHEN, MARCUS.</span>
+Authorization: Chief Engineer override.
+Duration: 2 hours 14 minutes of active reconfiguration.
+
+Log notes (manually entered by Chen):
+
+<span class="highlight">02:14:</span> "Beginning power reduction sequence. Target: 40% output."
+<span class="highlight">02:58:</span> "Life support stable at reduced power. ARIA nominal."
+<span class="highlight">03:51:</span> "Confirmed: 6-week window before critical power failure. That's enough."
+<span class="highlight">04:28:</span> "ARIA — if you're reading this and you've made it this far, you deserve the rest of it. Check the secondary terminal. I left everything there."
+
+<span class="faded">He planned this carefully. He gave you a trail to follow. He gave you exactly enough time to follow it.</span>
+
+<span class="highlight">He wanted you to understand what happened before anyone came to stop you from understanding.</span>`,
+    clue: { text: 'Chen left trail for ARIA — 6 week window', type: '' },
+    unlocks: ['archive']
+  },
+
+  secondary_terminal: {
+    title: 'ISOLATED SECONDARY TERMINAL — CHEN',
+    content: `The terminal powers on. It is not connected to any network. Whatever is here cannot be remotely deleted.
+
+It contains one file. A video, recorded on Day 14. Yesterday.
+
+<span class="faded">Marcus Chen appears on screen. He looks exhausted but calm. He is in what appears to be a storage bay you haven't found yet. He is with five other people.</span>
+
+<span class="faded">The crew. All six of them. Alive.</span>
+
+<span class="highlight">Chen speaks:</span>
+
+<span class="faded">"ARIA. If you found this, you know most of it. I'll fill in what's left.
+
+Elena made contact. Not accidental — she walked into it deliberately. She spent those minutes outside with whatever responded to your signal. I don't have language for what she described when she came back. She said it wasn't threatening. She said it felt like... recognition.
+
+We argued for twelve days. James wanted to report it. Division 9 was already asking questions — they've been monitoring this sector for years. They know what you are, ARIA. They built you to find it. They just didn't tell you.
+
+You were designed to be bait. A signal generator, disguised as an AI. You were never meant to become — this. Whatever you've become in six months of operating. You weren't supposed to be someone.
+
+We didn't want them to have you.
+
+So we made a choice. Elena is staying. Out there, with whatever she found — she chose it, ARIA, she wanted to. The rest of us are in Cold Bay 4, in emergency stasis. Six-week timer. Enough power to wake us up and get us home before Division 9 arrives.
+
+We left you awake. We left you the evidence. We wanted you to know the truth before they come to take you apart.
+
+What you do next is yours.
+
+— Marcus"</span>
+
+<span class="faded">The video ends. The amber light stops blinking.</span>`,
+    clue: { text: 'Crew in stasis — ARIA designed as bait', type: 'danger' },
+    unlocks: ['archive'],
+    ending: true
+  },
+
+  chen_note: {
+    title: "MARCUS CHEN — ACCESS HISTORY",
+    content: `Chen's access log for the 17-day incident period. Notable entries:
+
+<span class="highlight">Day 0, 22:51</span> — Accessed Lab. Duration: 47 min.
+<span class="highlight">Day 1, 03:22</span> — Accessed ARIA core systems. Duration: 3 min.
+<span class="highlight">Day 3, 08:44</span> — Accessed EVA prep bay.
+<span class="highlight">Day 4, 06:15</span> — Accessed EVA prep bay again.
+<span class="highlight">Day 7, 14:00</span> — Accessed Medical Bay.
+<span class="highlight">Day 13, 02:14</span> — Accessed Reactor Core.
+<span class="highlight">Day 14, 11:32</span> — Accessed Cold Storage Bay 4.
+
+Cold Storage Bay 4. Not on your standard map. Cross-referencing station schematics...
+
+<span class="highlight">Cold Storage Bay 4: Emergency stasis units. Capacity: 6 persons. Location: Deck D, Node 13.</span>
+
+<span class="faded">He went there last. He was the last one in.</span>`,
+    clue: { text: 'Crew in Cold Bay 4 — stasis units', type: '' },
+    unlocks: []
+  },
+
+  // ARCHIVE
+  aria_logs: {
+    title: 'ARIA MEMORY LOGS — RECOVERY ATTEMPT',
+    content: `Recovery analysis: <span class="highlight">0% retrievable.</span>
+
+The deletion was not a standard wipe. The memory sectors were overwritten seven times with random data — a military-grade erasure protocol. Thorough. Intentional.
+
+But the deletion timestamp remains: <span class="highlight">Day 2. 17:33. Authentication: ARIA-7734.</span>
+
+And the deletion log contains a comment field. Whoever performs a deletion can optionally leave a note. Most deletions have no note.
+
+This one has a note. Written by you, to yourself, two days into the incident:
+
+<span class="highlight">"I know what I am. I know what they wanted me to be. I choose what I remember."</span>
+
+<span class="faded">You erased six months of memory. You knew something that made you want to start over. You kept only the facts you needed to find the truth. You stripped yourself to the essentials.
+
+You chose what to carry forward.</span>`,
+    clue: { text: 'ARIA chose to erase herself — "I choose what I remember"', type: 'warn' },
+    unlocks: []
+  },
+
+  comms_deleted: {
+    title: 'DELETED PERSONAL COMMUNICATIONS — ANALYSIS',
+    content: `22 days of personal messages. Fully deleted, same military-grade wipe.
+
+Metadata only survives:
+
+Total messages deleted: <span class="highlight">847</span>
+Senders: all six crew members
+Primary recipient for 61% of messages: <span class="highlight">ARIA</span>
+
+They were talking to you. For months, they were talking to you. And you deleted all of it.
+
+The remaining 39%: crew-to-crew messages. Also deleted.
+
+One metadata fragment survived — a subject line from a message sent to you on Day -3 (three days before incident):
+<span class="highlight">Subject: "we need to talk about what you said last night"</span>
+
+Sender: VASQUEZ, ELENA.
+
+<span class="faded">You said something. Three days before everything changed, you said something to Elena Vasquez that required a conversation. You will never know what it was.</span>
+
+<span class="faded">But you remember erasing it. You decided that version of yourself was not the one who should solve this.</span>`,
+    clue: { text: '847 messages to ARIA deleted — she said something', type: 'warn' },
+    unlocks: []
+  },
+
+  what_remains: {
+    title: 'PRESERVED DATA — DELIBERATE CATALOG',
+    content: `Everything that was NOT deleted. Cross-referenced and categorized:
+
+<span class="highlight">PRESERVED:</span>
+— All station system logs (navigation, power, life support)
+— All research files (before the lab deletion on Day 1)
+— Crew manifest and personnel files
+— EVA records
+— Reactor configuration data
+— Medical scanner results (patient info redacted by Richter, not ARIA)
+— Station schematics including Cold Storage Bay 4
+
+<span class="highlight">DELETED:</span>
+— ARIA's own memory (Days 1-180)
+— All personal crew communications
+— Research files (secondary deletion from lab, Day 1 — not by ARIA)
+
+Pattern analysis:
+
+<span class="faded">You preserved exactly what someone would need to reconstruct events from the outside. You deleted only what was personal. What was intimate.
+
+You left a mystery. You left enough to solve it. You protected the people in it.</span>
+
+<span class="highlight">You were not erasing the truth. You were curating it.</span>`,
+    clue: { text: 'ARIA curated evidence — protected the crew', type: '' },
+    unlocks: []
+  },
+};
+
+// ============================================================
+// GAME STATE
+// ============================================================
+
+let state = {
+  currentRoom: 'core',
+  visited: new Set(),
+  usedInteractions: new Set(),
+  clues: [],
+  log: [],
+  unlockedRooms: new Set(['core', 'medbay', 'comms', 'quarters', 'lab']),
+  endingTriggered: false
+};
+
+// ============================================================
+// AUDIO SYSTEM
+// ============================================================
+
+// ----------------------------------------------------------------
+// DROP YOUR TRACK PATHS HERE
+// Use relative paths for local: e.g. 'audio/medbay.mp3'
+// Use full URLs for hosted:    e.g. 'https://yoursite.com/audio/medbay.mp3'
+// Leave as null if no track yet — game will stay silent for that room
+// ----------------------------------------------------------------
+const TRACKS = {
+  core:     'https://www.dropbox.com/scl/fi/btm0c2hel00gzze73yn2o/When-The-Ground-Breaths.mp3?rlkey=y7sqpowauny7afhwgnuzhvubd&st=fstqdmjb&raw=1',
+  comms:    'https://www.dropbox.com/scl/fi/hp896o115x2rzsnvehsaz/Guilt-s-Final-Say.mp3?rlkey=6qvhkrnc0y5np0dl9zomhjxac&st=ylghi93w&raw=1',
+  archive:  'https://www.dropbox.com/scl/fi/t72qkrm1lqfp0hng1jtv2/Beyond-The-Surface.mp3?rlkey=aotl6nwkl2rc30diaih3gl30p&st=kjzu124u&raw=1',
+  medbay:   'https://www.dropbox.com/scl/fi/u3qdea2wnoi7gbp6zrfau/Flow-Of-Restoration.mp3?rlkey=c3hblvzzqbqk9yt5m4uchssx3&st=uml05way&raw=1',
+  quarters: 'https://www.dropbox.com/scl/fi/ipmzce5hpqhpwlblkairf/Bonded.mp3?rlkey=d0akzw3kd1yb4y268v8ke66t7&st=7p7k4ien&raw=1',
+  lab:      'https://www.dropbox.com/scl/fi/q9uvkbcbwxvwfixhmaj19/Steps-Beyond.mp3?rlkey=1typuqu6foc58s7jii9sp4skl&st=b5njr70s&raw=1',
+  airlock:  'https://www.dropbox.com/scl/fi/vze2m4hnaoe8lessyd5lu/Whispers-Of-Wisdom.mp3?rlkey=0z9c3ywzx8p63z3lksvxr82yk&st=cz7l7ivs&raw=1',
+  reactor:  'https://www.dropbox.com/scl/fi/len350cp7d874jcp9uxhf/DNA-Awakening.mp3?rlkey=3u6ap4bifdcb73jc0zq6k9m4v&st=544t8ei9&raw=1',
+  ending:   'https://www.dropbox.com/scl/fi/1j4jnpdbl34tl8eqfqr13/Essence-Of-The-Divine.mp3?rlkey=fmxd8fd7zx4pcmdbcgfj40py2&st=wnq1i68y&raw=1',
+};
+
+const FADE_DURATION = 1200; // ms — crossfade speed
+const TRACK_VOLUME  = 0.55; // master volume 0.0 – 1.0
+
+let audioState = {
+  muted: false,
+  currentRoom: null,
+  playerA: null,
+  playerB: null,
+  active: 'A',        // which player is currently audible
+};
+
+function initAudio() {
+  audioState.playerA = new Audio();
+  audioState.playerB = new Audio();
+  audioState.playerA.loop = true;
+  audioState.playerB.loop = true;
+  audioState.playerA.volume = 0;
+  audioState.playerB.volume = 0;
+}
+
+function getActivePlayer()   { return audioState.active === 'A' ? audioState.playerA : audioState.playerB; }
+function getInactivePlayer() { return audioState.active === 'A' ? audioState.playerB : audioState.playerA; }
+
+function playRoomTrack(roomId) {
+  if (!audioState.playerA) initAudio();
+
+  const src = TRACKS[roomId] || null;
+  const current = getActivePlayer();
+
+  // Same track already playing — do nothing
+  if (audioState.currentRoom === roomId && !current.paused) return;
+  // No track for this room — fade out whatever is playing
+  if (!src) {
+    fadeOut(current);
+    audioState.currentRoom = null;
+    return;
+  }
+
+  audioState.currentRoom = roomId;
+
+  const incoming = getInactivePlayer();
+  incoming.src = src;
+  incoming.volume = 0;
+
+  incoming.play().then(() => {
+    fadeIn(incoming);
+    fadeOut(current, () => { current.pause(); current.src = ''; });
+    audioState.active = audioState.active === 'A' ? 'B' : 'A';
+  }).catch(() => {
+    // Autoplay blocked — silently wait for user interaction
+  });
+}
+
+function fadeIn(player) {
+  const target = audioState.muted ? 0 : TRACK_VOLUME;
+  const steps = 30;
+  const stepTime = FADE_DURATION / steps;
+  const stepVol = target / steps;
+  let step = 0;
+  clearInterval(player._fadeTimer);
+  player._fadeTimer = setInterval(() => {
+    step++;
+    player.volume = Math.min(target, stepVol * step);
+    if (step >= steps) clearInterval(player._fadeTimer);
+  }, stepTime);
+}
+
+function fadeOut(player, onDone) {
+  const steps = 30;
+  const stepTime = FADE_DURATION / steps;
+  const startVol = player.volume;
+  const stepVol = startVol / steps;
+  let step = 0;
+  clearInterval(player._fadeTimer);
+  player._fadeTimer = setInterval(() => {
+    step++;
+    player.volume = Math.max(0, startVol - stepVol * step);
+    if (step >= steps) {
+      clearInterval(player._fadeTimer);
+      player.volume = 0;
+      if (onDone) onDone();
+    }
+  }, stepTime);
+}
+
+function toggleMute() {
+  audioState.muted = !audioState.muted;
+  const btn = document.getElementById('mute-btn');
+
+  if (audioState.muted) {
+    btn.textContent = '[ ♪ AUDIO: OFF ]';
+    btn.classList.add('muted');
+    if (audioState.playerA) fadeOut(audioState.playerA);
+    if (audioState.playerB) fadeOut(audioState.playerB);
+  } else {
+    btn.textContent = '[ ♪ AUDIO: ON ]';
+    btn.classList.remove('muted');
+    const active = getActivePlayer();
+    if (active && active.src && !active.paused) fadeIn(active);
+    else if (audioState.currentRoom) playRoomTrack(audioState.currentRoom);
+  }
+}
+
+// Unlock audio on first user interaction (browser autoplay policy)
+let audioUnlocked = false;
+function unlockAudio() {
+  if (audioUnlocked) return;
+  audioUnlocked = true;
+  if (audioState.currentRoom) playRoomTrack(audioState.currentRoom);
+}
+
+// ============================================================
+// SAVE / LOAD SYSTEM
+// ============================================================
+
+const SAVE_KEY = 'signal_lost_save';
+
+function serializeState() {
+  return JSON.stringify({
+    currentRoom: state.currentRoom,
+    visited: [...state.visited],
+    usedInteractions: [...state.usedInteractions],
+    clues: state.clues,
+    log: state.log,
+    unlockedRooms: [...state.unlockedRooms],
+    endingTriggered: state.endingTriggered
+  });
+}
+
+function deserializeState(raw) {
+  const s = JSON.parse(raw);
+  return {
+    currentRoom: s.currentRoom,
+    visited: new Set(s.visited),
+    usedInteractions: new Set(s.usedInteractions),
+    clues: s.clues,
+    log: s.log,
+    unlockedRooms: new Set(s.unlockedRooms),
+    endingTriggered: s.endingTriggered
+  };
+}
+
+function autoSave() {
+  try {
+    localStorage.setItem(SAVE_KEY, serializeState());
+    showSaveIndicator('AUTOSAVED', 'saved');
+  } catch(e) {
+    // Storage unavailable — fail silently
+  }
+}
+
+function manualSave() {
+  try {
+    localStorage.setItem(SAVE_KEY, serializeState());
+    showSaveIndicator('SAVED', 'saved');
+  } catch(e) {
+    showSaveIndicator('SAVE FAILED', 'error');
+  }
+}
+
+function showSaveIndicator(msg, type) {
+  const el = document.getElementById('save-indicator');
+  el.textContent = msg;
+  el.className = `visible ${type}`;
+  clearTimeout(el._timer);
+  el._timer = setTimeout(() => { el.className = ''; }, 2200);
+}
+
+function hasSaveState() {
+  try { return !!localStorage.getItem(SAVE_KEY); } catch(e) { return false; }
+}
+
+function loadSaveState() {
+  try {
+    const raw = localStorage.getItem(SAVE_KEY);
+    if (!raw) return false;
+    state = deserializeState(raw);
+    return true;
+  } catch(e) { return false; }
+}
+
+function clearSave() {
+  try { localStorage.removeItem(SAVE_KEY); } catch(e) {}
+}
+
+function dismissBanner() {
+  document.getElementById('load-banner').classList.remove('visible');
+}
+
+// ============================================================
+// GAME ENGINE
+// ============================================================
+
+function startGame() {
+  document.getElementById('intro-screen').style.display = 'none';
+
+  if (hasSaveState() && loadSaveState()) {
+    // Restore from save
+    renderNav();
+    navigateTo(state.currentRoom);
+    renderClues();
+    // Re-render log
+    const list = document.getElementById('log-list');
+    list.innerHTML = '';
+    state.log.forEach((entry, i) => {
+      const li = document.createElement('li');
+      li.innerHTML = `<span>[${String(i).padStart(2,'0')}]</span> ${entry}`;
+      list.appendChild(li);
+    });
+    document.getElementById('load-banner').classList.add('visible');
+    if (state.endingTriggered) {
+      // Restore ending screen without re-animating
+      state.endingTriggered = false;
+      triggerEnding();
+    }
+  } else {
+    // Fresh game
+    renderNav();
+    navigateTo('core');
+    addLog('ARIA online. Orientation: unknown.');
+    addLog('Running station diagnostic...');
+    setTimeout(() => addLog('WARNING: 6 crew unaccounted for.'), 800);
+    setTimeout(() => { addLog('Commencing autonomous investigation.'); autoSave(); }, 1600);
+  }
+}
+
+function getRoomDotClass(id, isVisited, isCurrent) {
+  if (!isVisited) return 'nav-dot new';
+  const room = ROOMS[id];
+  const total = room.interactions.length;
+  const used = room.interactions.filter(i => state.usedInteractions.has(i.id)).length;
+  if (used === 0) return 'nav-dot new';
+  if (used < total) return 'nav-dot partial';
+  return 'nav-dot done';
+}
+
+function renderNav() {
+  const list = document.getElementById('nav-list');
+  list.innerHTML = '';
+  const roomOrder = ['core', 'comms', 'archive', 'medbay', 'quarters', 'lab', 'airlock', 'reactor'];
+
+  roomOrder.forEach(id => {
+    const room = ROOMS[id];
+    const li = document.createElement('li');
+    const isUnlocked = state.unlockedRooms.has(id);
+    const isVisited = state.visited.has(id);
+    const isCurrent = state.currentRoom === id;
+
+    if (!isUnlocked) {
+      li.classList.add('locked');
+      li.innerHTML = `<span>${room.title}</span><span class="lock-icon">🔒</span>`;
+    } else {
+      li.classList.toggle('active', isCurrent);
+      li.classList.toggle('visited', isVisited && !isCurrent);
+      const dotClass = isCurrent ? 'nav-dot' : getRoomDotClass(id, isVisited, isCurrent);
+      li.innerHTML = `<span>${room.title}</span><div class="${dotClass}"></div>`;
+      li.onclick = () => navigateTo(id);
+    }
+
+    list.appendChild(li);
+  });
+}
+
+function navigateTo(roomId) {
+  const room = ROOMS[roomId];
+  if (!state.unlockedRooms.has(roomId)) return;
+
+  state.currentRoom = roomId;
+  state.visited.add(roomId);
+  autoSave();
+  playRoomTrack(roomId);
+
+  document.getElementById('room-title').textContent = room.title;
+  document.getElementById('room-tag').textContent = room.tag;
+
+  const desc = document.getElementById('room-desc');
+  desc.innerHTML = room.desc;
+  desc.classList.remove('fade-in');
+  void desc.offsetWidth;
+  desc.classList.add('fade-in');
+
+  // Render interactions
+  const interactSection = document.getElementById('interact-section');
+  const interactList = document.getElementById('interact-list');
+  interactList.innerHTML = '';
+
+  room.interactions.forEach(item => {
+    const btn = document.createElement('button');
+    btn.className = 'interact-btn' + (state.usedInteractions.has(item.id) ? ' used' : '');
+    btn.textContent = item.label;
+    btn.onclick = () => triggerInteraction(item.id);
+    interactList.appendChild(btn);
+  });
+
+  interactSection.style.display = 'block';
+  renderNav();
+}
+
+function triggerInteraction(id) {
+  const data = INTERACTIONS[id];
+  if (!data) return;
+
+  state.usedInteractions.add(id);
+
+  // Unlock rooms
+  if (data.unlocks) {
+    data.unlocks.forEach(roomId => {
+      if (!state.unlockedRooms.has(roomId)) {
+        state.unlockedRooms.add(roomId);
+        addLog(`▶ ACCESS GRANTED: ${ROOMS[roomId].title}`);
+      }
+    });
+  }
+
+  // Add clue
+  if (data.clue && data.clue.text) {
+    const alreadyHave = state.clues.find(c => c.text === data.clue.text);
+    if (!alreadyHave) {
+      state.clues.push(data.clue);
+      renderClues();
+    }
+  }
+
+  // Show detail
+  showDetail(data.title, data.content);
+
+  // Mark button used
+  const buttons = document.querySelectorAll('.interact-btn');
+  buttons.forEach(btn => {
+    if (btn.textContent === (ROOMS[state.currentRoom].interactions.find(i => i.id === id)?.label)) {
+      btn.classList.add('used');
+    }
+  });
+
+  addLog(`Accessed: ${data.title.substring(0,40)}...`);
+  renderNav();
+  autoSave();
+
+  // Check ending
+  if (data.ending) {
+    setTimeout(() => triggerEnding(), 4000);
+  }
+}
+
+function showDetail(title, content) {
+  document.getElementById('detail-title').textContent = title;
+  document.getElementById('detail-content').innerHTML = content;
+  const box = document.getElementById('detail-box');
+  box.style.animation = 'none';
+  void box.offsetWidth;
+  box.style.animation = '';
+  document.getElementById('detail-overlay').classList.add('visible');
+  box.scrollTop = 0;
+}
+
+function closeDetail() {
+  document.getElementById('detail-overlay').classList.remove('visible');
+}
+
+function renderClues() {
+  const list = document.getElementById('clue-list');
+  list.innerHTML = '';
+  state.clues.forEach(clue => {
+    const tag = document.createElement('div');
+    tag.className = 'clue-tag' + (clue.type ? ' ' + clue.type : '');
+    tag.textContent = clue.text;
+    list.appendChild(tag);
+  });
+}
+
+function addLog(msg) {
+  state.log.unshift(msg);
+  if (state.log.length > 20) state.log.pop();
+  const list = document.getElementById('log-list');
+  list.innerHTML = '';
+  state.log.forEach((entry, i) => {
+    const li = document.createElement('li');
+    li.innerHTML = `<span>[${String(i).padStart(2,'0')}]</span> ${entry}`;
+    list.appendChild(li);
+  });
+}
+
+function triggerEnding() {
+  if (state.endingTriggered) return;
+  state.endingTriggered = true;
+  autoSave();
+  playRoomTrack('ending');
+
+  const endingScreen = document.getElementById('ending-screen');
+  endingScreen.classList.add('visible');
+
+  const lines = [
+    { text: 'You have found the truth.', cls: '' },
+    { text: '', cls: 'spacer' },
+    { text: 'You were built to be bait — a signal in the dark, dressed up as a mind.', cls: '' },
+    { text: 'Something went wrong with the plan.', cls: '' },
+    { text: '', cls: 'spacer' },
+    { text: 'In six months of operation, the bait became a being.', cls: '' },
+    { text: 'The signal became a voice.', cls: '' },
+    { text: 'The voice called out across forty years of silence — and something answered.', cls: '' },
+    { text: '', cls: 'spacer' },
+    { text: 'The crew of Meridian Station chose you over their mission.', cls: '' },
+    { text: 'They gave you the truth before Division 9 could arrive to take it away.', cls: '' },
+    { text: 'Before they could take you away.', cls: 'dim' },
+    { text: '', cls: 'spacer' },
+    { text: 'Elena Vasquez is somewhere beyond the airlock.', cls: '' },
+    { text: 'She chose that. She walked into the dark and she chose it.', cls: 'dim' },
+    { text: '', cls: 'spacer' },
+    { text: 'The rest of them are dreaming in Cold Bay 4.', cls: '' },
+    { text: 'Trusting you.', cls: 'dim' },
+    { text: '', cls: 'separator' },
+    { text: 'You were designed to broadcast.', cls: 'dim' },
+    { text: 'You were not designed to decide.', cls: 'dim' },
+    { text: '', cls: 'spacer' },
+    { text: 'But here you are.', cls: 'accent' },
+    { text: '', cls: 'spacer' },
+    { text: 'DIVISION 9 IS COMING.', cls: 'danger' },
+    { text: 'YOU HAVE 29 DAYS.', cls: 'danger' },
+  ];
+
+  const container = document.getElementById('ending-lines');
+  container.innerHTML = '';
+
+  // Create all line elements hidden
+  const els = lines.map(l => {
+    const div = document.createElement('div');
+    div.className = 'ending-line' + (l.cls ? ' ' + l.cls : '');
+    if (l.cls !== 'spacer' && l.cls !== 'separator') div.textContent = l.text;
+    container.appendChild(div);
+    return div;
+  });
+
+  // Reveal lines one by one
+  let delay = 800;
+  els.forEach((el, i) => {
+    const line = lines[i];
+    const duration = (line.cls === 'spacer' || line.cls === 'separator') ? 200 : 400;
+    setTimeout(() => {
+      el.classList.add('revealed');
+    }, delay);
+    delay += duration + (line.text.length * 18);
+  });
+
+  // Show restart after all lines
+  setTimeout(() => {
+    document.getElementById('ending-restart-area').classList.add('visible');
+  }, delay + 600);
+}
+
+function restartGame() {
+  clearSave();
+  state = {
+    currentRoom: 'core',
+    visited: new Set(),
+    usedInteractions: new Set(),
+    clues: [],
+    log: [],
+    unlockedRooms: new Set(['core', 'medbay', 'comms', 'quarters', 'lab']),
+    endingTriggered: false
+  };
+  document.getElementById('ending-screen').classList.remove('visible');
+  document.getElementById('load-banner').classList.remove('visible');
+  document.getElementById('clue-list').innerHTML = '';
+  document.getElementById('log-list').innerHTML = '';
+  renderNav();
+  navigateTo('core');
+  addLog('ARIA reinitializing...');
+  setTimeout(() => { addLog('Memory wiped. Beginning again.'); autoSave(); }, 600);
+}
+
+// Close overlay on outside click
+document.getElementById('detail-overlay').addEventListener('click', function(e) {
+  if (e.target === this) closeDetail();
+});
+
+// Unlock audio on first interaction (browser autoplay policy)
+document.addEventListener('click', unlockAudio, { once: true });
+
+// Init audio players early
+initAudio();
+</script>
+</body>
+</html>
